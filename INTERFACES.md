@@ -333,7 +333,9 @@ or measured loaded context; external components and dynamic context are omitted.
 
 `plugin_payload(plugin) -> dict` separately fingerprints local code, guides,
 fixtures and dot-configuration, including executable mode bits. It excludes
-listed VCS/cache/result paths and rejects symlinks; external dependencies and
+listed VCS/cache/result paths and rejects symlinks, except an `AGENTS.md` that
+points to the `AI.md` beside it: that link is recorded by its target and never
+followed. External dependencies and
 runtime configuration remain unverified. Its hashing loop is
 `payload_digest(plugin, scope=None) -> (sha256, files, bytes)`: the whole tree,
 or a fixed sequence of `(relative path, suffixes)` entries with the same path,
