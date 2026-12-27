@@ -199,6 +199,35 @@ class EvaluationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "symbolic links"):
             evaluation.plugin_payload(self.plugin)
 
+    def test_payload_records_only_the_agents_link_to_the_guide_beside_it(self):
+        guide, link = self.plugin / "AI.md", self.plugin / "AGENTS.md"
+        guide.write_text("guide")
+        plain = evaluation.plugin_payload(self.plugin)
+        link.symlink_to("AI.md")
+        linked = evaluation.plugin_payload(self.plugin)
+        self.assertEqual((linked["files"], linked["bytes"]), (plain["files"] + 1, plain["bytes"]))
+        self.assertNotEqual(linked["sha256"], plain["sha256"])
+        guide.write_text("other")
+        self.assertNotEqual(evaluation.plugin_payload(self.plugin)["sha256"], linked["sha256"])
+        (self.root / "external.md").write_text("private material")
+        for target in (self.root / "external.md", "../external.md", guide, "./AI.md", "skills/example/SKILL.md"):
+            link.unlink()
+            link.symlink_to(target)
+            with self.subTest(target=str(target)), self.assertRaisesRegex(ValueError, "symbolic links"):
+                evaluation.plugin_payload(self.plugin)
+        link.unlink()
+        link.symlink_to("AI.md")
+        guide.unlink()
+        guide.symlink_to(self.root / "external.md")
+        with self.assertRaisesRegex(ValueError, "symbolic links"):
+            evaluation.plugin_payload(self.plugin)
+
+    def test_scoped_digest_refuses_the_agents_link(self):
+        (self.plugin / "skills/AI.md").write_text("guide")
+        (self.plugin / "skills/AGENTS.md").symlink_to("AI.md")
+        with self.assertRaisesRegex(ValueError, "symbolic links"):
+            evaluation.payload_digest(self.plugin, (("skills", None),))
+
     def test_scoped_digest_uses_the_same_framing_for_listed_paths_only(self):
         scope = (("skills", (".md",)), (".claude-plugin/plugin.json", None), ("absent", None))
         digest, files, size = evaluation.payload_digest(self.plugin, scope)

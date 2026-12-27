@@ -131,11 +131,13 @@ def plugin_inventory(plugin):
 
 
 def _payload_entries(root, start, suffixes=None):
-    """Yield ("directory" | "file", path) below ``start`` in digest order.
+    """Yield ("directory" | "file" | "link", path) below ``start`` in digest order.
 
     The walk never follows links: a symbolic link to a directory or file is
-    refused. Excluded directories and generated files are skipped first;
-    ``suffixes`` then limits which file names count.
+    refused. The one exception, in a whole-tree walk only, is an AGENTS.md that
+    points to the AI.md beside it: coding tools look for that fixed name, and
+    AI.md is a payload file of its own. Excluded directories and generated files
+    are skipped first; ``suffixes`` then limits which file names count.
     """
     def unreadable(_error):
         raise ValueError("Plugin payload contains an unreadable directory.")
@@ -153,6 +155,10 @@ def _payload_entries(root, start, suffixes=None):
                 continue
             path = here / name
             if path.is_symlink():
+                if (start == root and name == "AGENTS.md" and "AI.md" in files
+                        and os.readlink(path) == "AI.md"):
+                    yield "link", path
+                    continue
                 raise ValueError("Plugin payload must not contain symbolic links.")
             if suffixes is None or name.endswith(suffixes):
                 yield "file", path
@@ -179,7 +185,8 @@ def payload_digest(plugin, scope=None):
     names ending in ``suffixes`` (None for all). Absent entries add nothing.
     Returns ``(sha256 hex digest, file count, byte count)``; raises ValueError
     or OSError for a symbolic link, non-regular file or limit, never following
-    a link.
+    a link. The AGENTS.md link that a whole-tree walk accepts counts as a file
+    and enters the digest by its target text.
     """
     root = Path(plugin).expanduser().resolve(strict=True)
     digest, count, byte_count = hashlib.sha256(), 0, 0
@@ -191,6 +198,11 @@ def payload_digest(plugin, scope=None):
         count += 1
         if count > _PAYLOAD_MAX_FILES:
             raise ValueError("Plugin payload contains too many files.")
+        if kind == "link":
+            target = os.fsencode(os.readlink(path))
+            digest.update(b"link\0" + len(relative).to_bytes(4, "big") + relative
+                          + len(target).to_bytes(8, "big") + target)
+            continue
         data = _read_regular(path, MAX_REPORT_BYTES)
         byte_count += len(data)
         if byte_count > _PAYLOAD_MAX_BYTES:
@@ -207,7 +219,8 @@ def plugin_payload(plugin):
     This includes README/skill references, scripts, package source and dotfiles,
     independent of whether native context currently loads them. External
     references and runtime dependencies are not pinned by this local digest.
-    Symlinks in the payload are rejected rather than traversed or silently omitted.
+    Symlinks in the payload are rejected rather than traversed or silently omitted,
+    except an AGENTS.md pointing to the AI.md beside it, which is recorded as a link.
     """
     sha256, count, byte_count = payload_digest(plugin)
     return {"sha256": sha256, "files": count, "bytes": byte_count,
